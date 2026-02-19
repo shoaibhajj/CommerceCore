@@ -1,439 +1,593 @@
-# CommerceCore — Commit Notes
-
-> هذا الملف هو مرجع تعليمي **عملي** يشرح ماذا فعلنا داخل كل Commit ولماذا.
->
-> ملاحظة: هذا README يغطي فقط **Commit 2** و **Commit 3** حسب طلبك.
-
----
-
-## ✅ Commit 2
+# CommerceCore — Commit 4 Notes
 
 ### Commit message
 
 ```bash
-git commit -m "feat: setup Redux Toolkit store with cart and UI slices + RTK Query base API"
+git commit -m "feat: build root layout, providers, admin sidebar, and public navbar with framer-motion"
 ```
-
-### الهدف من هذا الـ commit
-
-بناء طبقة State Management احترافية ومقسّمة بوضوح:
-
-- **Client State**: حالة تخص الواجهة/المستخدم محلياً (مثل cart, sidebar).
-- **Server State**: بيانات تأتي من السيرفر (products, categories, settings) مع caching وإعادة جلب تلقائية.
-
-في هذا commit جهزنا الأساس لهذه المنظومة عبر:
-
-- `store/index.ts` (configureStore)
-- `store/api/baseApi.ts` (RTK Query base API)
-- `store/hooks.ts` (typed hooks)
-- `store/slices/cartSlice.ts` و `store/slices/uiSlice.ts`
 
 ---
 
-### 1) لماذا Redux Toolkit؟ (وليس Redux الكلاسيكي)
+## ما الذي فعلناه في هذا الـ Commit؟
 
-Redux الكلاسيكي يحتاج Boilerplate كثير (actions types, action creators, switch reducers...).
-Redux Toolkit (RTK) يختصر هذا باستخدام:
+بنينا هيكل الـ Layout الكامل للتطبيق:
 
-- `createSlice()` لإنشاء reducer + actions بنفس الملف.
-- `configureStore()` لتجهيز store مع middleware جاهزة.
-- Immer داخلياً: تكتب كأنك تعدّل state مباشرة لكنه فعلياً يحافظ على immutability.
-
-**مثال Immer (الفكرة):**
-
-```ts
-existingItem.quantity += 1;
-```
-
-هذا يبدو كـ mutation، لكن RTK يستخدم Immer ليحوّلها إلى immutable update بأمان.
+- `app/providers.tsx` — طبقة الـ Client Providers
+- `app/layout.tsx` — Root Layout
+- `app/(public)/layout.tsx` — Layout الواجهة العامة
+- `app/(admin)/layout.tsx` — Layout لوحة التحكم
+- `components/layout/Navbar.tsx` — شريط التنقل العلوي
+- `components/layout/AdminSidebar.tsx` — القائمة الجانبية للـ Admin
+- صفحات placeholder مؤقتة
 
 ---
 
-### 2) الفرق بين Server State و Client State (مهم جداً)
+## 1) `app/providers.tsx` — لماذا ملف منفصل؟
 
-#### A) Client State (Redux slices)
+### المبدأ: Server Component vs Client Component
 
-أمثلة:
+في Next.js App Router، **كل ملف هو Server Component افتراضياً**.
+Server Component = يعمل فقط على السيرفر، لا يُرسل JS للمتصفح، لا يستطيع استخدام:
 
-- محتويات السلة (cart items)
-- هل drawer مفتوح؟
-- هل sidebar مفتوح؟
-- مودال مفتوح حالياً؟
+- React hooks (`useState`, `useEffect`, `useContext`, ...)
+- Browser APIs (`window`, `localStorage`, ...)
+- Event handlers (`onClick`, ...)
 
-هذه لا تحتاج caching ولا refetch ولا status مثل loading/error.
-
-#### B) Server State (RTK Query)
-
-أمثلة:
-
-- Products list
-- Categories list
-- Settings (site name, logo, theme)
-
-هنا نحتاج:
-
-- caching
-- loading/error states
-- invalidation (بعد create/update/delete)
-- إعادة جلب تلقائية
-
-**وهذا هو سبب استخدام RTK Query بدل كتابة fetch + slices يدوياً.**
-
----
-
-### 3) ملف `store/api/baseApi.ts` — ماذا يفعل بالضبط؟
-
-هذا الملف هو “المركز” الذي سنحقن فيه كل endpoints لاحقاً.
+للتحويل إلى Client Component نضيف في أول الملف:
 
 ```ts
-export const baseApi = createApi({
-  reducerPath: 'api',
-  baseQuery: fetchBaseQuery({ baseUrl: '/api' }),
-  tagTypes: ['Products', 'Categories', 'Settings', 'Users'],
-  endpoints: () => ({}),
-});
+'use client';
 ```
 
-#### شرح كل جزء
+### لماذا لا نجعل `layout.tsx` نفسه `'use client'`؟
 
-- `reducerPath: 'api'`
-  - اسم المفتاح داخل Redux store الذي سيحمل cache الخاص بـ RTK Query.
-  - سيظهر في الـ state كـ `state.api`.
+لأن **Root Layout مسؤول عن كل صفحة** في التطبيق.
+إذا جعلناه Client Component:
 
-- `baseQuery: fetchBaseQuery({ baseUrl: '/api' })`
-  - wrapper حول `fetch`.
-  - أي endpoint لاحقاً سيبني URL من `/api`.
-  - مثال: `query: () => '/products'` → يذهب فعلياً إلى `/api/products`.
+- كل الصفحات ستصبح Client Components تلقائياً.
+- لن تستفيد من Server Components مطلقاً.
+- ستخسر: أداء، SEO، server-side rendering.
 
-- `tagTypes`
-  - قائمة tags التي سنستخدمها لـ cache invalidation.
-  - مثال لاحقاً: بعد `createProduct` نقول invalidates `Products:LIST` → RTK Query يعيد fetch للمنتجات تلقائياً.
+**الحل الاحترافي:**
 
-- `endpoints: () => ({})`
-  - نتركه فاضي لأننا سنستخدم `injectEndpoints()` من ملفات feature APIs.
-
-#### لماذا نستخدم `injectEndpoints`؟
-
-بدل ما نضع كل endpoints في ملف واحد ضخم، نقسمها حسب feature:
-
-- `store/api/productsApi.ts`
-- `store/api/categoriesApi.ts`
-- `store/api/settingsApi.ts`
-
-لكن جميعها تشترك بنفس cache و middleware.
-
----
-
-### 4) ملف `store/index.ts` — configureStore + middleware
-
-```ts
-export const store = configureStore({
-  reducer: {
-    [baseApi.reducerPath]: baseApi.reducer,
-    cart: cartReducer,
-    ui: uiReducer,
-  },
-  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(baseApi.middleware),
-});
+```
+layout.tsx (Server Component ✅)
+    └── <Providers> (Client Component — معزول)
+            └── باقي محتوى الصفحة
 ```
 
-#### لماذا نضيف `baseApi.reducer`؟
+كل Provider يحتاج `useContext` داخلياً (Redux Provider, NuqsAdapter).
+نضعهم في `providers.tsx` كـ Client Component ونستورده من layout.
 
-لأن RTK Query يحتاج مكان داخل Redux state ليخزن:
+### الكود:
 
-- cached responses
-- request status
-- timestamps
-- subscriptions
+```tsx
+'use client';
 
-بدونه: hooks مثل `useGetProductsQuery()` لن تعمل.
+import { Provider as ReduxProvider } from 'react-redux';
+import { NuqsAdapter } from 'nuqs/adapters/next/app';
+import { Toaster } from 'sonner';
+import { store } from '@/store';
 
-#### لماذا نضيف `baseApi.middleware`؟
-
-هذه نقطة كثير ناس تنساها.
-الـ middleware مسؤول عن ميزات RTK Query مثل:
-
-- إدارة cache lifecycle
-- polling
-- refetch عند focus/reconnect
-- invalidation/refetch flow
-
-بدون middleware: بعض الميزات لن تعمل أو لن تُفهم لماذا لا يحدث refetch.
-
----
-
-### 5) ملف `store/hooks.ts` — Typed hooks
-
-```ts
-export const useAppDispatch = () => useDispatch<AppDispatch>();
-export const useAppSelector = <T>(selector: (state: RootState) => T): T => useSelector(selector);
-```
-
-#### لماذا نعمل typed hooks؟
-
-لأن `useSelector` الافتراضي يعطي `state: any` في كثير إعدادات، فتضيع type-safety.
-
-**مثال:**
-
-```ts
-const count = useAppSelector((state) => state.cart.items.length);
-```
-
-الـ IDE سيعرف أن `state.cart.items` array، ويعطي autocompletion وأخطاء صحيحة.
-
----
-
-### 6) cartSlice — Reducer + Actions + Selectors
-
-#### A) ما هو الـ Slice؟
-
-Slice = قطعة من Redux state، لها:
-
-- initialState
-- reducers (تعديلات state)
-- actions (مُولَّدة تلقائياً)
-
-#### B) ما هي وظيفة الـ Selectors؟
-
-**Selector** هو function تقرأ جزء محدد من الـ Redux state.
-
-بدلاً من أن تكتب داخل كل component:
-
-```ts
-const items = useAppSelector((state) => state.cart.items);
-```
-
-تكتب:
-
-```ts
-const items = useAppSelector(selectCartItems);
-```
-
-**فوائد selectors:**
-
-- توحيد الوصول للـ state بمكان واحد (إذا تغيّر شكل state، تعدّل selector واحد فقط).
-- تسهيل الاختبار (test) وقراءة الكود.
-- يمكن جعلها memoized (مهمة بالأداء).
-
----
-
-### 7) Memoization و `createSelector` (Reselect pattern) — شرح معمّق
-
-#### المشكلة: لماذا الحساب داخل component سيء؟
-
-لو كتبت:
-
-```ts
-const total = useAppSelector((state) =>
-  state.cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0)
-);
-```
-
-هنا `reduce()` سيُنفّذ **على كل render** حتى لو:
-
-- cart لم يتغير
-- فقط تغير state آخر (مثل uiSlice)
-- أو parent re-render
-
-مع الوقت، في cart كبير أو UI معقد، هذا يسبب بطء غير ملاحظ بالبداية لكنه يظهر لاحقاً.
-
-#### الحل: memoized selectors
-
-نستخدم `createSelector` لإنشاء selector “ذاكرته” (memoized):
-
-- يخزّن آخر input (مثلاً `cart.items`)
-- يخزّن آخر output (مثلاً total)
-- إذا input لم يتغير (نفس reference) لا يعيد الحساب، ويعيد output السابق.
-
-**الكود الذي عندك:**
-
-```ts
-export const selectCartItems = (state: RootState) => state.cart.items;
-
-export const selectCartItemCount = createSelector(selectCartItems, (items) =>
-  items.reduce((total, item) => total + item.quantity, 0)
-);
-
-export const selectCartTotal = createSelector(selectCartItems, (items) =>
-  items.reduce((total, item) => total + item.price * item.quantity, 0)
-);
-```
-
-#### كيف يعمل `createSelector` داخلياً (مفهومياً)
-
-- `selectCartItems` هو **input selector**
-- `(items) => ...` هو **result function**
-
-Pseudo-logic (تبسيط):
-
-```ts
-let lastItemsRef = null;
-let lastResult = null;
-
-function selectCartTotal(state) {
-  const items = state.cart.items;
-  if (items === lastItemsRef) return lastResult;
-
-  lastItemsRef = items;
-  lastResult = items.reduce(...);
-  return lastResult;
+export function Providers({ children }: { children: React.ReactNode }) {
+  return (
+    <ReduxProvider store={store}>
+      <NuqsAdapter>
+        {children}
+        <Toaster position="bottom-right" richColors />
+      </NuqsAdapter>
+    </ReduxProvider>
+  );
 }
 ```
 
-يعني لو `state.cart.items` نفس الـ array reference، لا يعيد reduce.
+#### شرح كل Provider:
 
-#### مثال عملي يوضح الفرق
+**`ReduxProvider`**
 
-افترض عندنا UI state مثل `isSidebarOpen` يتغير كثير.
+- يجعل Redux store متاحاً لكل component في الشجرة.
+- بدونه: `useAppSelector` و `useAppDispatch` لن يعملا.
+- يستخدم React Context داخلياً لهذا هو Client Component.
 
-- بدون memoization: كل تغيير بالـ sidebar سيعيد حساب `cartTotal`.
-- مع memoization: تغيير sidebar لا يهم، لأن input selector (items) لم يتغير.
+**`NuqsAdapter`**
+
+- nuqs يقرأ ويكتب URL search params.
+- الـ adapter هو bridge بين nuqs وآلية routing في Next.js App Router.
+- بدونه: `useQueryState()` لن يتزامن مع URL بشكل صحيح.
+- يوجد adapters مختلفة حسب framework:
+  ```
+  nuqs/adapters/next/app    ← App Router
+  nuqs/adapters/next/pages  ← Pages Router
+  nuqs/adapters/react-router ← React Router
+  ```
+
+**`Toaster`**
+
+- من مكتبة `sonner`.
+- يضعه هنا مرة واحدة فقط في مكان عالٍ.
+- بعدها من أي مكان في التطبيق تستطيع كتابة:
+  ```ts
+  toast.success('Product created!');
+  toast.error('Something went wrong.');
+  ```
 
 ---
 
-### 8) أين نستخدم selectors؟ (أمثلة)
-
-#### مثال 1: Cart badge في Navbar
+## 2) `app/layout.tsx` — Root Layout
 
 ```tsx
+import type { Metadata } from 'next';
+import { Inter } from 'next/font/google';
+import { Providers } from './providers';
+import './globals.css';
+
+const inter = Inter({
+  subsets: ['latin'],
+  variable: '--font-inter',
+});
+
+export const metadata: Metadata = {
+  title: {
+    default: 'CommerceCore',
+    template: '%s | CommerceCore',
+  },
+  description: 'Modern e-commerce management platform',
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <body className={`${inter.variable} font-sans antialiased`}>
+        <Providers>{children}</Providers>
+      </body>
+    </html>
+  );
+}
+```
+
+### شرح القرارات:
+
+#### `next/font/google` (Self-hosted fonts)
+
+الطريقة القديمة:
+
+```html
+<link href="https://fonts.googleapis.com/css2?family=Inter" />
+```
+
+المشاكل:
+
+- طلب HTTP إضافي عند كل page load.
+- يخضع للـ GDPR (بيانات المستخدمين ترسل لـ Google).
+- قد يكون بطيئاً.
+
+طريقة Next.js `next/font/google`:
+
+- Font ينزّل تلقائياً أثناء `npm run build`.
+- يُخدَّم من نفس domain تطبيقك.
+- لا خارجية، لا طلبات HTTP إضافية = أسرع.
+
+```ts
+const inter = Inter({
+  subsets: ['latin'],
+  variable: '--font-inter', // CSS variable اسمه
+});
+```
+
+ثم نستخدمه:
+
+```tsx
+<body className={`${inter.variable} font-sans`}>
+```
+
+- `inter.variable` تضيف CSS variable `--font-inter` على الـ body.
+- `font-sans` في Tailwind يستخدم `var(--font-sans)` — نخبر Tailwind أن `--font-sans` = `--font-inter` في `tailwind.config`.
+
+#### `metadata.title.template`
+
+```ts
+title: {
+  default: 'CommerceCore',
+  template: '%s | CommerceCore',
+}
+```
+
+هذا نظام ذكي لعناوين الصفحات:
+
+- في أي صفحة داخلية تكتب:
+  ```ts
+  export const metadata = { title: 'Products' };
+  ```
+- يُعرض تلقائياً كـ: `Products | CommerceCore`
+- الـ `%s` هو placeholder لاسم الصفحة.
+
+#### `suppressHydrationWarning`
+
+```tsx
+<html lang="en" suppressHydrationWarning>
+```
+
+عندما يشتغل Next.js:
+
+1. السيرفر يُرسل HTML.
+2. المتصفح يُحمّل React ويقوم بـ hydration (تحويل HTML لـ React).
+
+أحياناً browser extensions مثل dark mode extensions أو password managers
+تضيف attributes على `<html>` أو `<body>` بعد ما يرسله السيرفر.
+هذا يسبب warning في React لأن ما ولّده السيرفر يختلف عما يرى المتصفح.
+
+`suppressHydrationWarning` يوقف هذا الـ warning بشكل مقصود ومحدود فقط على هذا العنصر.
+
+---
+
+## 3) Route Groups — `(public)` و `(admin)`
+
+### مفهوم Route Groups
+
+```
+app/
+├── (public)/
+│   ├── layout.tsx     ← Layout للواجهة العامة فقط
+│   └── page.tsx       ← URL: /
+├── (admin)/
+│   ├── layout.tsx     ← Layout للـ admin فقط
+│   └── dashboard/
+│       └── page.tsx   ← URL: /dashboard
+```
+
+الأقواس `(public)` تجعل الـ folder **Route Group**:
+
+- لا تظهر في الـ URL.
+- تؤثر فقط على الـ layout المطبّق.
+
+### لماذا نحتاج Route Groups؟
+
+لدينا **شكلان مختلفان كلياً**:
+
+**الواجهة العامة:**
+
+```
+┌────────────────────────────┐
+│         Navbar             │
+├────────────────────────────┤
+│                            │
+│         Content            │
+│                            │
+├────────────────────────────┤
+│         Footer             │
+└────────────────────────────┘
+```
+
+**لوحة الـ Admin:**
+
+```
+┌────────┬───────────────────┐
+│        │    Admin Header   │
+│        ├───────────────────┤
+│Sidebar │                   │
+│        │    Content        │
+│        │                   │
+└────────┴───────────────────┘
+```
+
+**بدون Route Groups** كنا سنكتب هذا في layout واحد:
+
+```tsx
+export default function Layout({ children }) {
+  const isAdmin = usePathname().startsWith('/dashboard');
+  return isAdmin ? (
+    <div>
+      <Sidebar />
+      <main>{children}</main>
+    </div>
+  ) : (
+    <div>
+      <Navbar />
+      <main>{children}</main>
+      <Footer />
+    </div>
+  );
+}
+```
+
+هذا سيء لأن:
+
+- Layout معقد.
+- كل navigation يُعيد تقييم الـ condition.
+- يكسر Server Component (يحتاج `usePathname` → Client Component).
+
+**مع Route Groups** كل section له layout نظيف منفصل تماماً.
+
+### `app/(public)/layout.tsx`
+
+```tsx
+import { Navbar } from '@/components/layout/Navbar';
+import { Footer } from '@/components/layout/Footer';
+
+export default function PublicLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Navbar />
+      <main className="flex-1">{children}</main>
+      <Footer />
+    </div>
+  );
+}
+```
+
+`flex-1` على `<main>` يجعله يملأ المساحة المتبقية بين Navbar والـ Footer.
+النتيجة: Footer دائماً في الأسفل حتى مع محتوى قصير.
+
+### `app/(admin)/layout.tsx`
+
+```tsx
+import { AdminSidebar } from '@/components/layout/AdminSidebar';
+import { AdminHeader } from '@/components/layout/AdminHeader';
+
+export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex h-screen overflow-hidden bg-muted/10">
+      <AdminSidebar />
+      <div className="flex flex-1 flex-col overflow-hidden">
+        <AdminHeader />
+        <main className="flex-1 overflow-y-auto p-6">{children}</main>
+      </div>
+    </div>
+  );
+}
+```
+
+- `h-screen overflow-hidden` — Layout يملأ الشاشة كاملة ولا scroll على الـ root.
+- `overflow-y-auto` فقط على `<main>` — Sidebar وHeader ثابتان، المحتوى هو الذي يتمرر.
+
+---
+
+## 4) `components/layout/Navbar.tsx`
+
+```tsx
+'use client';
+```
+
+Navbar يحتاج `'use client'` لأنه يستخدم:
+
+- `useAppSelector` (React hook)
+- `useAppDispatch` (React hook)
+- `onClick` event handler
+
+### Cart Badge مع framer-motion
+
+```tsx
+{
+  cartCount > 0 && (
+    <motion.span
+      initial={{ scale: 0 }}
+      animate={{ scale: 1 }}
+      className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center
+               rounded-full bg-primary text-xs text-primary-foreground"
+    >
+      {cartCount}
+    </motion.span>
+  );
+}
+```
+
+شرح الـ animation:
+
+- `initial={{ scale: 0 }}` — Badge يبدأ غير مرئي (حجمه 0).
+- `animate={{ scale: 1 }}` — ينمو إلى حجمه الطبيعي.
+- framer يتولى كل الـ easing/timing تلقائياً.
+
+النتيجة: عند إضافة أول item للـ cart، badge يظهر بـ pop animation بدل ما يظهر فجأة.
+
+### لماذا نستخدم `useAppSelector(selectCartItemCount)` وليس حساب مباشر؟
+
+```tsx
+// ❌ سيء — يعيد الحساب على كل render للـ Navbar
+const cartCount = useAppSelector((state) =>
+  state.cart.items.reduce((sum, item) => sum + item.quantity, 0)
+);
+
+// ✅ جيد — يعيد الحساب فقط عندما تتغير cart.items (memoized selector)
 const cartCount = useAppSelector(selectCartItemCount);
 ```
 
-Navbar سيُعاد render لأسباب كثيرة، لكن `selectCartItemCount` لن يعيد reduce إلا عندما تتغير `cart.items`.
+`selectCartItemCount` هو memoized selector أنشأناه في cartSlice في Commit 2.
+Navbar يُعاد render كثيراً (scroll events, parent re-renders...).
+بدون memoization: `reduce()` يعمل في كل مرة.
+مع memoization: يعمل فقط عند تغيير cart.
 
-#### مثال 2: Cart drawer
+### Sticky Navbar مع Glassmorphism effect
 
 ```tsx
-const isOpen = useAppSelector(selectCartDrawerOpen);
-const items = useAppSelector(selectCartItems);
-const total = useAppSelector(selectCartTotal);
+<header className="sticky top-0 z-50 w-full border-b
+  bg-background/95 backdrop-blur
+  supports-[backdrop-filter]:bg-background/60">
 ```
 
-الكود يصبح واضح ومقسم:
-
-- open state
-- items
-- derived data (total)
+- `sticky top-0 z-50` — يبقى في الأعلى عند الـ scroll، فوق كل عناصر الصفحة.
+- `bg-background/95` — خلفية شبه شفافة (95% opacity).
+- `backdrop-blur` — ضبابية للمحتوى خلف الـ header.
+- `supports-[backdrop-filter]:bg-background/60` — إذا المتصفح يدعم backdrop-filter
+  يزيد الشفافية لـ 60% لأن الـ blur سيعوّض.
+  إذا لا يدعمه: يبقى 95% (fallback).
 
 ---
 
-### 9) ملاحظة مهمة جداً عن الـ memoization
+## 5) `components/layout/AdminSidebar.tsx`
 
-Memoization يعتمد على reference equality.
-
-RTK + Immer يحافظان غالباً على نفس references للأجزاء التي لم تتغير.
-لكن إذا كنت تعيد إنشاء array جديد دائماً بلا داعٍ، ستفقد فائدة memoization.
-
-مثال سيء:
+### Navigation Config Array (مبدأ Data-Driven UI)
 
 ```ts
-state.items = [...state.items]; // creates new reference without changes
+const NAV_ITEMS = [
+  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+  { label: 'Products', href: '/dashboard/products', icon: Package },
+  { label: 'Categories', href: '/dashboard/categories', icon: Tag },
+  { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart3 },
+  { label: 'Users', href: '/dashboard/users', icon: Users },
+  { label: 'Settings', href: '/dashboard/settings', icon: Settings },
+] as const;
 ```
 
----
+بدل كتابة JSX لكل nav item بشكل منفصل، نعرّف البيانات في array ثم نعملها `.map()`.
 
-### 10) uiSlice — لماذا موجود؟
+**لماذا هذا أفضل؟**
 
-`uiSlice` يضع حالات UI العامة بمكان واحد.
-مثال:
+❌ الطريقة القديمة:
 
-- sidebar open/close
-- active modal
-
-هذا يمنع prop drilling.
-بدل ما تمرر `isSidebarOpen` عبر 4 مكونات، تقرأه مباشرة من store.
-
----
-
-## ✅ Commit 3
-
-### Commit message
-
-```bash
-git commit -m "feat: setup shadcn/ui, design tokens, and utility functions"
+```tsx
+<Link href="/dashboard">Dashboard</Link>
+<Link href="/dashboard/products">Products</Link>
+<Link href="/dashboard/categories">Categories</Link>
+// ... إلخ
 ```
 
-### الهدف من هذا الـ commit
+إضافة section جديد يعني تعديل JSX.
 
-- تجهيز UI system قوي ومملوك للمشروع.
-- وضع الأساس لـ dynamic theming عبر CSS variables.
-- إضافة helpers مشتركة تُستخدم في كل المكونات.
+✅ الطريقة الاحترافية:
 
----
-
-### 1) لماذا shadcn/ui؟
-
-shadcn/ui ليس library components جاهزة مغلقة مثل MUI.
-بل هو generator ينسخ source code للمكونات داخل مشروعك (`components/ui`).
-
-**النتيجة:**
-
-- أنت تملك الكود.
-- يمكنك تعديله بحرية.
-- bundle أصغر (تضيف فقط ما تحتاجه).
-
----
-
-### 2) Design tokens في Tailwind v4 (`@theme`)
-
-في Tailwind v4 الطريقة الموصى بها لتعريف tokens هي `@theme {}`.
-
-مثال:
-
-```css
-@theme {
-  --color-background: hsl(0 0% 100%);
-  --color-foreground: hsl(240 10% 3.9%);
-  --color-border: hsl(240 5.9% 90%);
-  --radius: 0.5rem;
+```tsx
+{
+  NAV_ITEMS.map((item) => <NavItem key={item.href} {...item} />);
 }
 ```
 
-هذا يفعّل utilities مثل:
+إضافة section جديد = إضافة سطر واحد في `NAV_ITEMS` array. لا لمس للـ JSX.
 
-- `bg-background`
-- `text-foreground`
-- `border-border`
-
-**السبب:** Tailwind v4 يبني theme من هذه المتغيرات مباشرة.
-
----
-
-### 3) لماذا أنشأنا `lib/utils.ts`؟
-
-هذا ملف helpers مشتركة، هدفه:
-
-- تقليل تكرار الكود
-- توحيد سلوك الأشياء المتكررة (class merging, currency formatting)
-- إبقاء المكونات نظيفة (components صغيرة وقراءة)
-
-#### أهم دالة: `cn()`
+### `as const` لماذا؟
 
 ```ts
-export function cn(...inputs) {
-  return twMerge(clsx(inputs));
+const NAV_ITEMS = [ ... ] as const;
+```
+
+بدون `as const`: TypeScript يعتبر `href` نوعه `string` (عام).
+مع `as const`: `href` نوعه هو القيمة المحددة `'/dashboard'` (literal type).
+هذا يعطي type safety أقوى.
+
+### Active State Detection
+
+```ts
+const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
+```
+
+لماذا السطر الثاني؟
+
+فقط `pathname === item.href` لا يكفي:
+
+- أنت على صفحة `/dashboard/products/new`
+- `pathname === '/dashboard/products'` ← false
+- لن يُعلَّم Products كـ active!
+
+مع `pathname.startsWith('/dashboard/products/')`:
+
+- `'/dashboard/products/new'.startsWith('/dashboard/products/')` ← true ✅
+- Products تبقى active على كل sub-pages.
+
+### `layoutId` — Shared Layout Animation
+
+```tsx
+{
+  isActive && (
+    <motion.div
+      layoutId="sidebar-active"
+      className="ml-auto h-1.5 w-1.5 rounded-full bg-primary-foreground"
+    />
+  );
 }
 ```
 
-- `clsx` يجمع الكلاسات شرطياً
-- `tailwind-merge` يحل تعارض tailwind (مثل `px-4` و `px-8`)
+هذه من أقوى ميزات framer-motion.
 
-مثال:
+**الفكرة:**
+عندما تعطي أكثر من عنصر نفس `layoutId`، framer-motion يعاملهم كأنهم نفس العنصر المتحرك.
 
-```ts
-cn('px-4 py-2', isActive && 'bg-primary', 'px-8');
-// => "py-2 bg-primary px-8"
+**ما يحدث:**
+
+- أنت في Products → النقطة تظهر عند Products.
+- تنقر على Categories → النقطة "تنزلق" smoothly لـ Categories.
+- فعلياً: النقطة القديمة تختفي، الجديدة تظهر، لكن framer يعمل transition بينهما.
+
+بدون `layoutId`: النقطة تختفي وتظهر فجأة.
+مع `layoutId`: انتقال سلس احترافي بسطر واحد.
+
+### Animated Sidebar Width
+
+```tsx
+<motion.aside
+  animate={{ width: isSidebarOpen ? 280 : 0 }}
+  transition={{ duration: 0.2, ease: 'easeInOut' }}
+>
 ```
+
+- يقرأ `isSidebarOpen` من Redux `uiSlice`.
+- عند toggle الـ sidebar (من AdminHeader أو keyboard shortcut مستقبلاً)، يتغير الـ width بـ animation.
+- `overflow-hidden` ضروري هنا لإخفاء المحتوى عند collapse بدل ما يتجاوز حدود الـ aside.
 
 ---
 
-### 4) ماذا بعد Commit 3؟
+## 6) Placeholder Pages
 
-بعد تجهيز UI system + Redux foundation، ننتقل في Day 2 إلى:
+أنشأنا صفحات مؤقتة كـ placeholders:
 
-- Prisma
-- PostgreSQL local via Docker
-- Repository pattern (حقيقي)
-- seeding
+**`app/(public)/page.tsx`**
+
+```tsx
+export default function HomePage() {
+  return (
+    <div className="container mx-auto px-4 py-16">
+      <h1 className="text-4xl font-bold">Welcome to CommerceCore</h1>
+      <p className="mt-4 text-muted-foreground">Products coming in Day 4...</p>
+    </div>
+  );
+}
+```
+
+**`app/(admin)/dashboard/page.tsx`**
+
+```tsx
+export default function DashboardPage() {
+  return (
+    <div>
+      <h1 className="text-2xl font-bold">Dashboard</h1>
+      <p className="text-muted-foreground">Analytics coming in Day 7...</p>
+    </div>
+  );
+}
+```
+
+**لماذا Placeholder Pages؟**
+
+- نريد تشغيل `pnpm dev` والتحقق أن الـ layout يعمل بشكل صحيح.
+- بدون page: Next.js سيعطي 404.
+- Placeholder يجعل الـ commit كاملاً وقابلاً للتشغيل في كل مرحلة.
+
+---
+
+## الصورة الكاملة بعد Commit 4
+
+```
+Request to /products
+        ↓
+app/layout.tsx (Server Component)
+  → يحمّل Providers (Client: Redux, nuqs, Toaster)
+        ↓
+app/(public)/layout.tsx (Server Component)
+  → يحمّل Navbar (Client: connected to Redux store)
+  → يحمّل Footer
+        ↓
+app/(public)/products/page.tsx
+  → المحتوى الفعلي
+
+Request to /dashboard
+        ↓
+app/layout.tsx (نفسه)
+        ↓
+app/(admin)/layout.tsx (Server Component)
+  → يحمّل AdminSidebar (Client: reads ui state from Redux)
+  → يحمّل AdminHeader (Client: toggles sidebar)
+        ↓
+app/(admin)/dashboard/page.tsx
+```
+
+كل جزء معزول، منظّم، وسهل التوسع مستقبلاً.
 
 ---
