@@ -1,525 +1,439 @@
-# CommerceCore
+# CommerceCore — Commit Notes
 
-> A modern, enterprise-grade e-commerce CMS and Product Management Platform built with Next.js 15, Prisma, Redux Toolkit, and shadcn/ui.
-
----
-
-## 🧭 Project Vision
-
-CommerceCore is a full-stack e-commerce platform designed with two layers:
-
-1. **Public Storefront** – A customer-facing product browsing experience with advanced filtering, search, cart, and wishlist.
-2. **Admin CMS** – A full content management system that controls products, categories, site settings (name, logo, colors), and users.
-
-### What Makes This Different
-
-- **No fake data** – All data is persisted in a real PostgreSQL database via Prisma ORM.
-- **CMS-driven UI** – Site name, logo, and theme colors are stored in the database and applied dynamically.
-- **Scalable architecture** – Designed to grow: future modules include orders, payments, coupons, and analytics.
-- **Senior-level patterns** – Repository Pattern, Service Layer, Feature-based structure, Type-safety end-to-end.
+> هذا الملف هو مرجع تعليمي **عملي** يشرح ماذا فعلنا داخل كل Commit ولماذا.
+>
+> ملاحظة: هذا README يغطي فقط **Commit 2** و **Commit 3** حسب طلبك.
 
 ---
 
-## 🗺️ Development Roadmap
+## ✅ Commit 2
 
-This project is built in 8 structured days, each resulting in clean, atomic commits.
-
-| Day | Focus                     | Key Commits                                        |
-| --- | ------------------------- | -------------------------------------------------- |
-| 1   | Foundation & Architecture | Next.js setup, Redux, shadcn, Layout               |
-| 2   | Database Layer            | Prisma schema, Docker, Repository Pattern, Seed    |
-| 3   | API Layer                 | Route Handlers, Service Layer, RTK Query endpoints |
-| 4   | Public Frontend           | Product grid, Filters (nuqs), Product details      |
-| 5   | Cart & Wishlist           | Redux slices, Cart drawer, Wishlist persistence    |
-| 6   | Admin CMS – Products      | DataTable, Create/Edit forms, Server Actions       |
-| 7   | Admin CMS – Settings      | Site settings, Dynamic theming, Categories         |
-| 8   | Polish & Deployment       | Performance, Error handling, README, Vercel        |
-
----
-
-## 🛠️ Tech Stack
-
-### Frontend
-
-| Technology      | Version    | Purpose                                      |
-| --------------- | ---------- | -------------------------------------------- |
-| Next.js         | 15+        | Framework (App Router)                       |
-| TypeScript      | 5+         | Type safety                                  |
-| Tailwind CSS    | 4+         | Utility-first styling                        |
-| shadcn/ui       | latest     | Owned UI component system                    |
-| framer-motion   | latest     | Animations and transitions                   |
-| Redux Toolkit   | latest     | Global client state management               |
-| RTK Query       | (built-in) | Server state, caching, data fetching         |
-| nuqs            | latest     | URL-synchronized state (filters, pagination) |
-| React Hook Form | latest     | Form state management                        |
-| Zod             | latest     | Schema validation (forms + API)              |
-
-### Backend
-
-| Technology             | Purpose                             |
-| ---------------------- | ----------------------------------- |
-| Next.js Route Handlers | REST API endpoints                  |
-| Next.js Server Actions | Form mutations, CMS operations      |
-| Prisma ORM             | Type-safe database client           |
-| PostgreSQL             | Primary database (local via Docker) |
-
-### Developer Experience
-
-| Tool           | Purpose                                |
-| -------------- | -------------------------------------- |
-| ESLint         | Code linting (TypeScript strict rules) |
-| Prettier       | Code formatting                        |
-| Husky          | Git hooks runner                       |
-| lint-staged    | Run linters only on staged files       |
-| Docker Compose | Local PostgreSQL instance              |
-
----
-
-## 🏗️ Architecture Decisions
-
-### 1. Feature-Based Folder Structure
-
-Instead of grouping by file type (all components together, all hooks together), we group by feature:
-
-```
-features/
-├── products/
-│   ├── components/     # ProductCard, ProductGrid, ProductFilters
-│   ├── hooks/          # useProductFilters, useProductMutations
-│   ├── services/       # productService (business logic)
-│   ├── repositories/   # productRepository (DB abstraction)
-│   └── types.ts
-├── categories/
-├── cart/
-└── settings/
-```
-
-**Why?** When you work on "products", everything you need is in one place.
-Scales better as the project grows. No jumping between 5 different folders to change one feature.
-
----
-
-### 2. Repository Pattern
-
-Database queries are abstracted into Repository classes.
-Components and services never touch Prisma directly.
-
-```
-Component / Route Handler
-        ↓
-  ProductService          ← Business logic (validation, slug generation, pricing rules)
-        ↓
-  ProductRepository       ← Database queries only (Prisma)
-        ↓
-  PostgreSQL Database
-```
-
-**Why?** If we switch from PostgreSQL to MongoDB tomorrow, we only change the Repository.
-Nothing else in the codebase breaks.
-
----
-
-### 3. State Management Strategy
-
-We separate state into three clear categories:
-
-| Type         | What                                    | Tool         |
-| ------------ | --------------------------------------- | ------------ |
-| Server State | Products, categories, settings from DB  | RTK Query    |
-| Client State | Cart items, sidebar open, active modals | Redux Slices |
-| URL State    | Filters, search query, page number      | nuqs         |
-
-**Why not use only Redux for everything?**
-RTK Query is purpose-built for server state: automatic caching, background refetching,
-loading/error states, and cache invalidation. Using a Redux slice for API calls means
-writing all of this manually.
-
-**Why nuqs for filters?**
-Storing filters in local state means they reset on page refresh.
-With nuqs, `/products?search=laptop&category=electronics` — filters survive refresh and are shareable via URL.
-
----
-
-### 4. Single RTK Query API Instance (injectEndpoints pattern)
-
-```typescript
-// baseApi.ts — one createApi() call for the entire app
-export const baseApi = createApi({ tagTypes: ['Products', 'Categories', 'Settings'] });
-
-// Each feature injects its own endpoints into the shared base
-export const productsApi = baseApi.injectEndpoints({ endpoints: ... });
-export const categoriesApi = baseApi.injectEndpoints({ endpoints: ... });
-```
-
-**Why?** One shared cache across all features. Tag invalidation can cross features:
-deleting a product can automatically trigger a category count refetch.
-
----
-
-### 5. Route Groups (Next.js App Router)
-
-```
-app/
-├── (public)/            → Customer storefront  →  Navbar + Footer layout
-└── (admin)/             → CMS dashboard        →  Sidebar + Header layout
-```
-
-Folder names in parentheses `(public)` and `(admin)` are Route Groups.
-They define different layouts but do NOT appear in the URL.
-
----
-
-### 6. CMS-Driven Dynamic Theming
-
-All design tokens are CSS variables. The admin can change them at runtime:
-
-```typescript
-// CMS settings page saves new color → applied immediately site-wide
-document.documentElement.style.setProperty('--primary', newHslValue);
-```
-
-Every component using `text-primary` or `bg-primary` updates instantly with no code changes.
-
----
-
-## 📁 Project Structure
-
-```
-commercecore/
-├── app/
-│   ├── (public)/               # Customer-facing pages
-│   │   ├── layout.tsx          # Navbar + Footer wrapper
-│   │   ├── page.tsx            # Homepage
-│   │   └── products/[id]/      # Product details
-│   ├── (admin)/                # CMS dashboard
-│   │   ├── layout.tsx          # Sidebar + Header wrapper
-│   │   └── dashboard/          # All admin pages
-│   ├── api/                    # Route Handlers
-│   │   ├── products/route.ts
-│   │   └── categories/route.ts
-│   ├── layout.tsx              # Root layout (fonts, metadata, providers)
-│   └── providers.tsx           # Client providers (Redux, nuqs, Toaster)
-│
-├── components/
-│   ├── ui/                     # shadcn/ui components (owned, fully editable)
-│   ├── layout/                 # Navbar, AdminSidebar, AdminHeader, Footer
-│   └── shared/                 # ErrorBoundary, LoadingSpinner, EmptyState
-│
-├── features/
-│   ├── products/
-│   │   ├── components/
-│   │   ├── hooks/
-│   │   ├── services/
-│   │   ├── repositories/
-│   │   └── types.ts
-│   ├── categories/
-│   ├── cart/
-│   ├── wishlist/
-│   └── settings/
-│
-├── lib/
-│   ├── db.ts                   # Prisma client singleton
-│   ├── utils.ts                # cn(), formatCurrency(), generateSlug()
-│   └── validators/             # Zod schemas
-│
-├── store/
-│   ├── index.ts                # configureStore
-│   ├── hooks.ts                # useAppDispatch, useAppSelector (typed)
-│   ├── api/
-│   │   ├── baseApi.ts          # Single RTK Query instance
-│   │   ├── productsApi.ts
-│   │   ├── categoriesApi.ts
-│   │   └── settingsApi.ts
-│   └── slices/
-│       ├── cartSlice.ts
-│       └── uiSlice.ts
-│
-├── prisma/
-│   ├── schema.prisma
-│   └── seed.ts
-│
-├── docker-compose.yml
-├── .env.local                  # Not committed to git
-├── .env.example                # Committed — template only
-├── .prettierrc
-├── eslint.config.mjs
-└── README.md
-```
-
----
-
-## 📋 Commit 1 — What We Did
-
-### `chore: initialize Next.js with TypeScript, Tailwind, ESLint, Prettier, Husky`
-
----
-
-### Step 1 — Created the Next.js Application
+### Commit message
 
 ```bash
-npx create-next-app@latest commercecore
-# Selected: Yes to recommended defaults
-# TypeScript: Yes | Tailwind: Yes | App Router: Yes | ESLint: Yes
-# Note: No src/ directory — all files live at the project root
+git commit -m "feat: setup Redux Toolkit store with cart and UI slices + RTK Query base API"
 ```
 
-**Why App Router and not Pages Router?**
+### الهدف من هذا الـ commit
 
-App Router (Next.js 13+) is the current standard. Key advantages:
+بناء طبقة State Management احترافية ومقسّمة بوضوح:
 
-- **React Server Components (RSC)** — Components run on the server by default.
-  Zero JavaScript sent to the browser for server-only components. Better performance and SEO.
-- **Nested Layouts** — Each route segment can have its own layout without
-  re-rendering parent layouts on navigation.
-- **Server Actions** — Run server-side code directly from form `action=` props.
-  No need to create an API endpoint just for a form submission.
-- **Streaming** — Send parts of the UI progressively as they load using `<Suspense>`.
+- **Client State**: حالة تخص الواجهة/المستخدم محلياً (مثل cart, sidebar).
+- **Server State**: بيانات تأتي من السيرفر (products, categories, settings) مع caching وإعادة جلب تلقائية.
 
-Pages Router is the legacy system. All new Next.js projects should use App Router.
+في هذا commit جهزنا الأساس لهذه المنظومة عبر:
+
+- `store/index.ts` (configureStore)
+- `store/api/baseApi.ts` (RTK Query base API)
+- `store/hooks.ts` (typed hooks)
+- `store/slices/cartSlice.ts` و `store/slices/uiSlice.ts`
 
 ---
 
-### Step 2 — Installed Core Dependencies
+### 1) لماذا Redux Toolkit؟ (وليس Redux الكلاسيكي)
 
-```bash
-npm install @reduxjs/toolkit react-redux
-npm install nuqs
-npm install zod react-hook-form @hookform/resolvers
-npm install clsx tailwind-merge
-npm install framer-motion
-npm install lucide-react
-npm install sonner
+Redux الكلاسيكي يحتاج Boilerplate كثير (actions types, action creators, switch reducers...).
+Redux Toolkit (RTK) يختصر هذا باستخدام:
+
+- `createSlice()` لإنشاء reducer + actions بنفس الملف.
+- `configureStore()` لتجهيز store مع middleware جاهزة.
+- Immer داخلياً: تكتب كأنك تعدّل state مباشرة لكنه فعلياً يحافظ على immutability.
+
+**مثال Immer (الفكرة):**
+
+```ts
+existingItem.quantity += 1;
 ```
 
-**Package explanations:**
-
-- **`@reduxjs/toolkit`** — Modern Redux. Eliminates the boilerplate of classic Redux
-  (no more action creators, action type constants, switch statements in reducers).
-  Includes RTK Query for server state management as a built-in feature.
-
-- **`react-redux`** — The official React binding for Redux.
-  Provides `useSelector` and `useDispatch` hooks to connect components to the store.
-
-- **`nuqs`** — Synchronizes React state with URL search parameters.
-  Instead of `useState` for filters, you use `useQueryState` and the value lives in the URL.
-  Result: `/products?search=laptop&category=electronics&minPrice=100`
-  Filters survive page refresh. URLs are shareable. Back button works correctly.
-
-- **`zod`** — Runtime schema validation library.
-  Define the shape of your data once → get TypeScript types AND runtime validation for free.
-
-  ```typescript
-  const productSchema = z.object({ name: z.string().min(3), price: z.number().positive() });
-  type Product = z.infer<typeof productSchema>; // TypeScript type auto-generated
-  ```
-
-- **`react-hook-form`** — High-performance forms for React.
-  Only re-renders the specific field that changed, not the entire form component.
-  Minimal re-renders = better performance in complex forms.
-
-- **`@hookform/resolvers`** — Adapter that connects Zod schemas to React Hook Form.
-  Validation runs automatically on submit or field blur using your Zod schema.
-
-- **`clsx`** — Utility for conditionally joining CSS class names:
-
-  ```typescript
-  clsx('btn', isActive && 'btn-active', isDisabled && 'opacity-50');
-  // → "btn btn-active" (when active) or "btn opacity-50" (when disabled)
-  ```
-
-- **`tailwind-merge`** — Intelligently merges Tailwind classes, resolving conflicts:
-
-  ```typescript
-  twMerge('px-4 py-2', 'px-8');
-  // → "py-2 px-8"  (px-4 is overridden by px-8 — last one wins)
-  // Without twMerge both px-4 and px-8 would apply — undefined behavior
-  ```
-
-- **`framer-motion`** — Production-ready animation library for React.
-  Declarative API: describe the start and end state, framer handles the transition.
-  Used for: sidebar open/close, cart drawer slide-in, page transitions, hover effects.
-
-- **`lucide-react`** — Clean, consistent SVG icon library. Fully tree-shakable.
-  Only the icons you import are included in the final bundle.
-
-- **`sonner`** — Minimal toast notification library.
-  One `<Toaster />` component in the root layout, then call `toast.success("Done!")` from anywhere.
+هذا يبدو كـ mutation، لكن RTK يستخدم Immer ليحوّلها إلى immutable update بأمان.
 
 ---
 
-### Step 3 — Installed Dev Dependencies
+### 2) الفرق بين Server State و Client State (مهم جداً)
 
-```bash
-npm install -D prettier eslint-config-prettier husky lint-staged
-```
+#### A) Client State (Redux slices)
 
-- **`prettier`** — Opinionated code formatter. Takes all decisions about formatting
-  (quotes, semicolons, line length) so developers never argue about style.
+أمثلة:
 
-- **`eslint-config-prettier`** — Disables ESLint formatting rules that conflict with Prettier.
-  Rule of thumb: ESLint handles code quality. Prettier handles code style. They should not overlap.
+- محتويات السلة (cart items)
+- هل drawer مفتوح؟
+- هل sidebar مفتوح؟
+- مودال مفتوح حالياً؟
 
-- **`husky`** — Lets you run scripts at Git lifecycle events (pre-commit, pre-push, commit-msg).
-  After `npx husky init`, a `.husky/` directory is created with hook files.
+هذه لا تحتاج caching ولا refetch ولا status مثل loading/error.
 
-- **`lint-staged`** — Runs linters only on files you have staged with `git add`.
-  Critical for performance: in a large project, running ESLint on all 500 files takes 30 seconds.
-  lint-staged runs it only on the 2-3 files you actually changed — takes under 1 second.
+#### B) Server State (RTK Query)
+
+أمثلة:
+
+- Products list
+- Categories list
+- Settings (site name, logo, theme)
+
+هنا نحتاج:
+
+- caching
+- loading/error states
+- invalidation (بعد create/update/delete)
+- إعادة جلب تلقائية
+
+**وهذا هو سبب استخدام RTK Query بدل كتابة fetch + slices يدوياً.**
 
 ---
 
-### Step 4 — Configured `.prettierrc`
+### 3) ملف `store/api/baseApi.ts` — ماذا يفعل بالضبط؟
 
-```json
-{
-  "semi": true,
-  "singleQuote": true,
-  "tabWidth": 2,
-  "trailingComma": "es5",
-  "printWidth": 100
+هذا الملف هو “المركز” الذي سنحقن فيه كل endpoints لاحقاً.
+
+```ts
+export const baseApi = createApi({
+  reducerPath: 'api',
+  baseQuery: fetchBaseQuery({ baseUrl: '/api' }),
+  tagTypes: ['Products', 'Categories', 'Settings', 'Users'],
+  endpoints: () => ({}),
+});
+```
+
+#### شرح كل جزء
+
+- `reducerPath: 'api'`
+  - اسم المفتاح داخل Redux store الذي سيحمل cache الخاص بـ RTK Query.
+  - سيظهر في الـ state كـ `state.api`.
+
+- `baseQuery: fetchBaseQuery({ baseUrl: '/api' })`
+  - wrapper حول `fetch`.
+  - أي endpoint لاحقاً سيبني URL من `/api`.
+  - مثال: `query: () => '/products'` → يذهب فعلياً إلى `/api/products`.
+
+- `tagTypes`
+  - قائمة tags التي سنستخدمها لـ cache invalidation.
+  - مثال لاحقاً: بعد `createProduct` نقول invalidates `Products:LIST` → RTK Query يعيد fetch للمنتجات تلقائياً.
+
+- `endpoints: () => ({})`
+  - نتركه فاضي لأننا سنستخدم `injectEndpoints()` من ملفات feature APIs.
+
+#### لماذا نستخدم `injectEndpoints`؟
+
+بدل ما نضع كل endpoints في ملف واحد ضخم، نقسمها حسب feature:
+
+- `store/api/productsApi.ts`
+- `store/api/categoriesApi.ts`
+- `store/api/settingsApi.ts`
+
+لكن جميعها تشترك بنفس cache و middleware.
+
+---
+
+### 4) ملف `store/index.ts` — configureStore + middleware
+
+```ts
+export const store = configureStore({
+  reducer: {
+    [baseApi.reducerPath]: baseApi.reducer,
+    cart: cartReducer,
+    ui: uiReducer,
+  },
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(baseApi.middleware),
+});
+```
+
+#### لماذا نضيف `baseApi.reducer`؟
+
+لأن RTK Query يحتاج مكان داخل Redux state ليخزن:
+
+- cached responses
+- request status
+- timestamps
+- subscriptions
+
+بدونه: hooks مثل `useGetProductsQuery()` لن تعمل.
+
+#### لماذا نضيف `baseApi.middleware`؟
+
+هذه نقطة كثير ناس تنساها.
+الـ middleware مسؤول عن ميزات RTK Query مثل:
+
+- إدارة cache lifecycle
+- polling
+- refetch عند focus/reconnect
+- invalidation/refetch flow
+
+بدون middleware: بعض الميزات لن تعمل أو لن تُفهم لماذا لا يحدث refetch.
+
+---
+
+### 5) ملف `store/hooks.ts` — Typed hooks
+
+```ts
+export const useAppDispatch = () => useDispatch<AppDispatch>();
+export const useAppSelector = <T>(selector: (state: RootState) => T): T => useSelector(selector);
+```
+
+#### لماذا نعمل typed hooks؟
+
+لأن `useSelector` الافتراضي يعطي `state: any` في كثير إعدادات، فتضيع type-safety.
+
+**مثال:**
+
+```ts
+const count = useAppSelector((state) => state.cart.items.length);
+```
+
+الـ IDE سيعرف أن `state.cart.items` array، ويعطي autocompletion وأخطاء صحيحة.
+
+---
+
+### 6) cartSlice — Reducer + Actions + Selectors
+
+#### A) ما هو الـ Slice؟
+
+Slice = قطعة من Redux state، لها:
+
+- initialState
+- reducers (تعديلات state)
+- actions (مُولَّدة تلقائياً)
+
+#### B) ما هي وظيفة الـ Selectors؟
+
+**Selector** هو function تقرأ جزء محدد من الـ Redux state.
+
+بدلاً من أن تكتب داخل كل component:
+
+```ts
+const items = useAppSelector((state) => state.cart.items);
+```
+
+تكتب:
+
+```ts
+const items = useAppSelector(selectCartItems);
+```
+
+**فوائد selectors:**
+
+- توحيد الوصول للـ state بمكان واحد (إذا تغيّر شكل state، تعدّل selector واحد فقط).
+- تسهيل الاختبار (test) وقراءة الكود.
+- يمكن جعلها memoized (مهمة بالأداء).
+
+---
+
+### 7) Memoization و `createSelector` (Reselect pattern) — شرح معمّق
+
+#### المشكلة: لماذا الحساب داخل component سيء؟
+
+لو كتبت:
+
+```ts
+const total = useAppSelector((state) =>
+  state.cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0)
+);
+```
+
+هنا `reduce()` سيُنفّذ **على كل render** حتى لو:
+
+- cart لم يتغير
+- فقط تغير state آخر (مثل uiSlice)
+- أو parent re-render
+
+مع الوقت، في cart كبير أو UI معقد، هذا يسبب بطء غير ملاحظ بالبداية لكنه يظهر لاحقاً.
+
+#### الحل: memoized selectors
+
+نستخدم `createSelector` لإنشاء selector “ذاكرته” (memoized):
+
+- يخزّن آخر input (مثلاً `cart.items`)
+- يخزّن آخر output (مثلاً total)
+- إذا input لم يتغير (نفس reference) لا يعيد الحساب، ويعيد output السابق.
+
+**الكود الذي عندك:**
+
+```ts
+export const selectCartItems = (state: RootState) => state.cart.items;
+
+export const selectCartItemCount = createSelector(selectCartItems, (items) =>
+  items.reduce((total, item) => total + item.quantity, 0)
+);
+
+export const selectCartTotal = createSelector(selectCartItems, (items) =>
+  items.reduce((total, item) => total + item.price * item.quantity, 0)
+);
+```
+
+#### كيف يعمل `createSelector` داخلياً (مفهومياً)
+
+- `selectCartItems` هو **input selector**
+- `(items) => ...` هو **result function**
+
+Pseudo-logic (تبسيط):
+
+```ts
+let lastItemsRef = null;
+let lastResult = null;
+
+function selectCartTotal(state) {
+  const items = state.cart.items;
+  if (items === lastItemsRef) return lastResult;
+
+  lastItemsRef = items;
+  lastResult = items.reduce(...);
+  return lastResult;
 }
 ```
 
-- `semi: true` — Always end statements with semicolons.
-- `singleQuote: true` — Use `'string'` instead of `"string"` (JS convention).
-- `tabWidth: 2` — 2 spaces per indentation level (industry standard for JS/TS).
-- `trailingComma: "es5"` — Add trailing commas in multi-line objects and arrays.
-  Makes git diffs cleaner: adding a new item only shows one changed line, not two.
-- `printWidth: 100` — Wrap lines at 100 characters (wider than default 80, fits modern screens).
+يعني لو `state.cart.items` نفس الـ array reference، لا يعيد reduce.
+
+#### مثال عملي يوضح الفرق
+
+افترض عندنا UI state مثل `isSidebarOpen` يتغير كثير.
+
+- بدون memoization: كل تغيير بالـ sidebar سيعيد حساب `cartTotal`.
+- مع memoization: تغيير sidebar لا يهم، لأن input selector (items) لم يتغير.
 
 ---
 
-### Step 5 — Configured ESLint (`eslint.config.mjs`)
+### 8) أين نستخدم selectors؟ (أمثلة)
 
-Key rules:
+#### مثال 1: Cart badge في Navbar
 
-```javascript
-"@typescript-eslint/no-explicit-any": "warn"
+```tsx
+const cartCount = useAppSelector(selectCartItemCount);
 ```
 
-Warns when the `any` type is used. Prevents escaping TypeScript's type system.
-`any` disables all type checking for that variable — defeats the purpose of TypeScript.
+Navbar سيُعاد render لأسباب كثيرة، لكن `selectCartItemCount` لن يعيد reduce إلا عندما تتغير `cart.items`.
 
-```javascript
-"@typescript-eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_" }]
+#### مثال 2: Cart drawer
+
+```tsx
+const isOpen = useAppSelector(selectCartDrawerOpen);
+const items = useAppSelector(selectCartItems);
+const total = useAppSelector(selectCartTotal);
 ```
 
-Errors on variables that are declared but never used.
-Exception: variables starting with `_` (like `_unusedParam`) are ignored —
-useful when a function signature requires a parameter you don't need.
+الكود يصبح واضح ومقسم:
 
-```javascript
-// "prettier" extended last
-...compat.extends("next/core-web-vitals", "next/typescript", "prettier")
-```
-
-`prettier` config must always be LAST in the extends array.
-It turns off all ESLint rules that would conflict with Prettier's formatting.
+- open state
+- items
+- derived data (total)
 
 ---
 
-### Step 6 — Configured TypeScript (`tsconfig.json`)
+### 9) ملاحظة مهمة جداً عن الـ memoization
 
-```json
-{
-  "strict": true,
-  "paths": { "@/*": ["./*"] }
+Memoization يعتمد على reference equality.
+
+RTK + Immer يحافظان غالباً على نفس references للأجزاء التي لم تتغير.
+لكن إذا كنت تعيد إنشاء array جديد دائماً بلا داعٍ، ستفقد فائدة memoization.
+
+مثال سيء:
+
+```ts
+state.items = [...state.items]; // creates new reference without changes
+```
+
+---
+
+### 10) uiSlice — لماذا موجود؟
+
+`uiSlice` يضع حالات UI العامة بمكان واحد.
+مثال:
+
+- sidebar open/close
+- active modal
+
+هذا يمنع prop drilling.
+بدل ما تمرر `isSidebarOpen` عبر 4 مكونات، تقرأه مباشرة من store.
+
+---
+
+## ✅ Commit 3
+
+### Commit message
+
+```bash
+git commit -m "feat: setup shadcn/ui, design tokens, and utility functions"
+```
+
+### الهدف من هذا الـ commit
+
+- تجهيز UI system قوي ومملوك للمشروع.
+- وضع الأساس لـ dynamic theming عبر CSS variables.
+- إضافة helpers مشتركة تُستخدم في كل المكونات.
+
+---
+
+### 1) لماذا shadcn/ui؟
+
+shadcn/ui ليس library components جاهزة مغلقة مثل MUI.
+بل هو generator ينسخ source code للمكونات داخل مشروعك (`components/ui`).
+
+**النتيجة:**
+
+- أنت تملك الكود.
+- يمكنك تعديله بحرية.
+- bundle أصغر (تضيف فقط ما تحتاجه).
+
+---
+
+### 2) Design tokens في Tailwind v4 (`@theme`)
+
+في Tailwind v4 الطريقة الموصى بها لتعريف tokens هي `@theme {}`.
+
+مثال:
+
+```css
+@theme {
+  --color-background: hsl(0 0% 100%);
+  --color-foreground: hsl(240 10% 3.9%);
+  --color-border: hsl(240 5.9% 90%);
+  --radius: 0.5rem;
 }
 ```
 
-**`strict: true`** enables a bundle of strict checks:
+هذا يفعّل utilities مثل:
 
-- `strictNullChecks` — `null` and `undefined` cannot be assigned to other types unless explicitly allowed.
-  ```typescript
-  let name: string = null; // ❌ Error with strict
-  let name: string | null = null; // ✅ Must be explicit
-  ```
-- `noImplicitAny` — TypeScript errors if a variable's type cannot be inferred.
-  Forces you to always be explicit about types.
-- `strictFunctionTypes` — Stricter checking of function parameter types (contravariance).
+- `bg-background`
+- `text-foreground`
+- `border-border`
 
-**`"@/*": ["./*"]`** — Path alias mapping.
-
-```typescript
-// ❌ Without alias — relative path hell
-import { Button } from '../../../components/ui/button';
-
-// ✅ With alias — clean absolute-style import from any file
-import { Button } from '@/components/ui/button';
-```
-
-The `@` maps to the project root. Works from any depth in the folder structure.
+**السبب:** Tailwind v4 يبني theme من هذه المتغيرات مباشرة.
 
 ---
 
-### Step 7 — Setup Husky + lint-staged
+### 3) لماذا أنشأنا `lib/utils.ts`؟
 
-```bash
-npx husky init
-# Creates .husky/ directory and a sample pre-commit file
-```
+هذا ملف helpers مشتركة، هدفه:
 
-`.husky/pre-commit` content:
+- تقليل تكرار الكود
+- توحيد سلوك الأشياء المتكررة (class merging, currency formatting)
+- إبقاء المكونات نظيفة (components صغيرة وقراءة)
 
-```bash
-npx lint-staged
-```
+#### أهم دالة: `cn()`
 
-`package.json` addition:
-
-```json
-"lint-staged": {
-  "*.{ts,tsx}": ["eslint --fix", "prettier --write"],
-  "*.{json,css,md}": ["prettier --write"]
+```ts
+export function cn(...inputs) {
+  return twMerge(clsx(inputs));
 }
 ```
 
-**Complete flow when you run `git commit`:**
+- `clsx` يجمع الكلاسات شرطياً
+- `tailwind-merge` يحل تعارض tailwind (مثل `px-4` و `px-8`)
 
-```
-git commit -m "your message"
-      ↓
-Husky intercepts → runs .husky/pre-commit
-      ↓
-lint-staged identifies which files are staged (git add'd)
-      ↓
-For *.ts and *.tsx files:
-  1. eslint --fix   → auto-fixes what it can (unused imports, etc.)
-  2. prettier --write → reformats the file
-      ↓
-If unfixable errors exist  → commit is BLOCKED ❌  (you must fix manually)
-If everything passes       → commit proceeds ✅
+مثال:
+
+```ts
+cn('px-4 py-2', isActive && 'bg-primary', 'px-8');
+// => "py-2 bg-primary px-8"
 ```
 
-This guarantees that broken or ugly code can never enter the git history.
-Every commit in the repository is clean, formatted, and passes linting.
-
 ---
 
-## 🔮 Future Roadmap
+### 4) ماذا بعد Commit 3؟
 
-| Module         | Description                                               | Status     |
-| -------------- | --------------------------------------------------------- | ---------- |
-| Orders         | Order management, status tracking, history                | 🔜 Planned |
-| Payments       | Stripe integration, checkout flow                         | 🔜 Planned |
-| Coupons        | Discount codes, percentage/fixed amounts                  | 🔜 Planned |
-| Analytics      | Revenue charts, top products, sales trends                | 🔜 Planned |
-| Authentication | NextAuth.js with role-based access (Admin/Staff/Customer) | 🔜 Planned |
-| Image Upload   | Product image management (local or Cloudinary)            | 🔜 Planned |
-| Reviews        | Customer product reviews and star ratings                 | 🔜 Planned |
-| Email          | Transactional emails via Resend                           | 🔜 Planned |
+بعد تجهيز UI system + Redux foundation، ننتقل في Day 2 إلى:
+
+- Prisma
+- PostgreSQL local via Docker
+- Repository pattern (حقيقي)
+- seeding
 
 ---
-
-## 👨‍💻 Author
-
-**Shoaib Hajj** – Frontend Engineer (React / Next.js)
-
-- GitHub: [@shoaibhajj](https://github.com/shoaibhajj)
-- LinkedIn: [shoaib-haj-hussen](https://www.linkedin.com/in/shoaib-haj-hussen)
-
----
-
-## 📄 License
-
-This project is built for educational and portfolio purposes.
